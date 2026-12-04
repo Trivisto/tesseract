@@ -50,6 +50,10 @@ canvas#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-ac
 .card .keys{font:400 12px/1.9 var(--mono);color:var(--dim)}
 .card .keys kbd{font:500 11px var(--mono);color:var(--ink);border:1px solid var(--hair);border-radius:3px;padding:1px 5px}
 .row{display:flex;gap:10px;flex-wrap:wrap}
+.sens{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;font:400 12px/1.4 var(--mono);color:var(--ink)}
+.sens input{flex:1 1 160px;min-width:140px;height:28px;accent-color:var(--gold);cursor:pointer}
+.sens output{min-width:3.2em;color:var(--gold);font-variant-numeric:tabular-nums}
+.sens .sub{flex-basis:100%;color:var(--dim);font-size:11px}
 .cta{font:600 13px/1 var(--display);letter-spacing:.04em;color:#140e07;background:var(--gold);border:0;border-radius:2px;padding:15px 22px;cursor:pointer}
 .cta:hover{filter:brightness(1.08)}
 .ghost{font:500 12px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink);background:transparent;border:1px solid var(--hair);border-radius:2px;padding:14px 16px;cursor:pointer}
@@ -321,7 +325,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyP') $('fps').hidden = !$('fps').hidden;
   if (e.code === 'KeyF') toggleFull();
   if (e.code === 'KeyH') setHud(!hudOn);
-  if (e.code.startsWith('Arrow')) e.preventDefault();
+  if (e.code.startsWith('Arrow') && !(e.target && e.target.tagName === 'INPUT')) e.preventDefault();
   if (e.code === 'Space') e.preventDefault();
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
@@ -576,7 +580,12 @@ function toggleMute() {
 
 const fsBtn = () => `<button class="ghost" id="fsBtn" type="button">Fullscreen · ${fsPref ? 'on' : 'off'}</button>`;
 const musicBtn = () => songBytes ? '' : `<button class="ghost" id="musicBtn" type="button">Add music</button>`;
+const sensHTML = () => `<label class="sens" for="padSens">Controller look speed
+  <input type="range" id="padSens" min="0.2" max="3" step="0.1" value="${padSens}">
+  <output id="padSensV" for="padSens">${padSens.toFixed(1)}×</output>
+  <span class="sub">D-pad ← → also changes it here</span></label>`;
 function wireMode() {
+  const sr = $('padSens'); if (sr) sr.addEventListener('input', () => setPadSens(parseFloat(sr.value)));
   const f = $('fsBtn'); if (f) f.addEventListener('click', () => { fsPref = !fsPref; renderFsBtn(); });
   const m = $('musicBtn'); if (m) m.addEventListener('click', () => { audioInit(); $('musicFile').click(); });
 }
@@ -608,6 +617,7 @@ function showTitle() {
   overlay(`<h1>Tess<b>eract</b></h1>
     <p>You have fallen out of three dimensions. The cube of light around you repeats in every direction without end. Somewhere in the lattice, seven warm signals are waiting. Follow the marker and the hum, and fly into each one.</p>
     ${COARSE ? touchHTML : keysHTML}
+    ${sensHTML()}
     <div class="row"><button class="cta" id="go" type="button">Enter</button>${fsBtn()}${musicBtn()}</div>`,
     () => { wireMode(); $('go').addEventListener('click', () => { begin(); setTimeout(() => { $('hint').style.opacity = '0'; }, 9000); }); });
 }
@@ -616,6 +626,7 @@ function showPause() {
   overlay(`<div class="eyebrow">Paused</div><h2>The lattice waits</h2>
     <p>Your mouse is free. Press <b>Resume</b> to go back in; the mouse will be captured again. Press Esc at any time to free it.</p>
     ${COARSE ? touchHTML : keysHTML}
+    ${sensHTML()}
     <div class="row"><button class="cta" id="go" type="button">Resume</button><button class="ghost" id="pmute" type="button">${muted ? 'Sound off' : 'Sound on'}</button>${fsBtn()}${musicBtn()}</div>`,
     () => { wireMode(); $('go').addEventListener('click', begin); $('pmute').addEventListener('click', () => { audioInit(); toggleMute(); }); });
 }
@@ -633,6 +644,14 @@ function showEnd() {
 
 // ================= game controller =================
 let padPrev = [], padOn = false;
+let padSens = 1;
+try { const v = parseFloat(localStorage.getItem('tesseract.padSens')); if (v >= 0.2 && v <= 3) padSens = v; } catch (e) { }
+function setPadSens(v) {
+  padSens = Math.round(clamp(v, 0.2, 3) * 10) / 10;
+  try { localStorage.setItem('tesseract.padSens', String(padSens)); } catch (e) { }
+  const r = $('padSens'), o = $('padSensV');
+  if (r) r.value = padSens; if (o) o.textContent = `${padSens.toFixed(1)}×`;
+}
 const dz = v => Math.abs(v) < 0.15 ? 0 : (v - Math.sign(v) * 0.15) / 0.85;
 let padSeen = '';
 // several pads can be listed (a PS5 pad can also show up as a second, silent device): prefer a standard layout, then the one used most recently
@@ -689,12 +708,16 @@ function frame() {
   const gp = readPad();
   if (gp) {
     const pressed = i => gp.b[i] > 0.5 && !(padPrev[i] > 0.5);
-    if (!started || paused) { if ((pressed(0) || pressed(9)) && !$('overlay').hidden) begin(true); }
+    if (!started || paused) {
+      if (pressed(14)) setPadSens(padSens - 0.1);
+      if (pressed(15)) setPadSens(padSens + 0.1);
+      if ((pressed(0) || pressed(9)) && !$('overlay').hidden) begin(true);
+    }
     else {
       if (pressed(9)) showPause();
       if (pressed(0)) pluck();
       if (pressed(3)) setHud(!hudOn);
-      turn(-gp.rx * 2.4 * dt, -gp.ry * 2.0 * dt, ((gp.b[4] || 0) - (gp.b[5] || 0)) * 1.6 * dt);
+      turn(-gp.rx * 2.4 * padSens * dt, -gp.ry * 2.0 * padSens * dt, ((gp.b[4] || 0) - (gp.b[5] || 0)) * 1.6 * dt);
     }
     padPrev = gp.b;
   }
