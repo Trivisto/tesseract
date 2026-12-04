@@ -1,5 +1,5 @@
 // offline cache: the page is fetched fresh when online, everything else is served from cache first
-const C = 'tesseract-v2';
+const C = 'tesseract-v3';
 const LOCAL = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 const REMOTE = [
  "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js",

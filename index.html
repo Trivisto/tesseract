@@ -596,8 +596,8 @@ function overlay(html, wire) {
   $('card').innerHTML = html; $('overlay').hidden = false; $('marker').hidden = true;
   wire(); const f = $('card').querySelector('button'); if (f) setTimeout(() => f.focus(), 30);
 }
-const touchHTML = `<div class="keys">Left thumb stick to fly &nbsp; drag anywhere to look &nbsp; tap to pluck<br><kbd>Up</kbd>/<kbd>Down</kbd> to rise and sink &nbsp; <kbd>Roll</kbd> to turn over &nbsp; <kbd>II</kbd> to pause<br>Controller: left stick fly &nbsp; right stick look &nbsp; LT/RT down and up &nbsp; LB/RB roll &nbsp; A pluck &nbsp; B boost &nbsp; Y HUD &nbsp; Start pause</div>`;
-const keysHTML = `<div class="keys"><kbd>Mouse</kbd> look, all the way round &nbsp; <kbd>W A S D</kbd> fly &nbsp; <kbd>Space</kbd>/<kbd>C</kbd> up and down &nbsp; <kbd>Shift</kbd> faster<br><kbd>←</kbd>/<kbd>→</kbd> or <kbd>Q</kbd>/<kbd>E</kbd> roll &nbsp; <kbd>↑</kbd>/<kbd>↓</kbd> tilt &nbsp; <kbd>Click</kbd> pluck<br><kbd>H</kbd> show the HUD &nbsp; <kbd>F</kbd> fullscreen &nbsp; <kbd>M</kbd> sound &nbsp; <kbd>Esc</kbd> free the mouse and pause<br>Controller: left stick fly &nbsp; right stick look &nbsp; LT/RT down and up &nbsp; LB/RB roll &nbsp; A pluck &nbsp; B boost &nbsp; Y HUD &nbsp; Start pause</div>`;
+const touchHTML = `<div class="keys">Left thumb stick to fly &nbsp; drag anywhere to look &nbsp; tap to pluck<br><kbd>Up</kbd>/<kbd>Down</kbd> to rise and sink &nbsp; <kbd>Roll</kbd> to turn over &nbsp; <kbd>II</kbd> to pause<br>Controller (press any button once so the browser sees it): left stick fly &nbsp; right stick look &nbsp; LT/RT down and up &nbsp; LB/RB roll &nbsp; A pluck &nbsp; B boost &nbsp; Y HUD &nbsp; Start pause</div>`;
+const keysHTML = `<div class="keys"><kbd>Mouse</kbd> look, all the way round &nbsp; <kbd>W A S D</kbd> fly &nbsp; <kbd>Space</kbd>/<kbd>C</kbd> up and down &nbsp; <kbd>Shift</kbd> faster<br><kbd>←</kbd>/<kbd>→</kbd> or <kbd>Q</kbd>/<kbd>E</kbd> roll &nbsp; <kbd>↑</kbd>/<kbd>↓</kbd> tilt &nbsp; <kbd>Click</kbd> pluck<br><kbd>H</kbd> show the HUD &nbsp; <kbd>F</kbd> fullscreen &nbsp; <kbd>M</kbd> sound &nbsp; <kbd>Esc</kbd> free the mouse and pause<br>Controller (press any button once so the browser sees it): left stick fly &nbsp; right stick look &nbsp; LT/RT down and up &nbsp; LB/RB roll &nbsp; A pluck &nbsp; B boost &nbsp; Y HUD &nbsp; Start pause</div>`;
 function begin(fromPad) {
   startSong(); audioInit(); $('overlay').hidden = true; paused = false; started = true;
   if (fromPad === true) { if (!actx || actx.state !== 'running') setTimeout(() => toast('Tap the screen once to turn the sound on'), 600); }
@@ -634,14 +634,33 @@ function showEnd() {
 // ================= game controller =================
 let padPrev = [], padOn = false;
 const dz = v => Math.abs(v) < 0.15 ? 0 : (v - Math.sign(v) * 0.15) / 0.85;
+let padSeen = '';
+// several pads can be listed (a PS5 pad can also show up as a second, silent device): prefer a standard layout, then the one used most recently
+function pickPad(list) {
+  let best = null;
+  for (const x of list) {
+    if (!x || !x.connected) continue;
+    if (!best || (x.mapping === 'standard' && best.mapping !== 'standard') || (x.mapping === best.mapping && x.timestamp > best.timestamp)) best = x;
+  }
+  return best;
+}
 function readPad() {
   let list = [];
   try { list = navigator.getGamepads ? navigator.getGamepads() : []; } catch (e) { }
-  let g = null;
-  for (const x of list) if (x && x.connected) { g = x; break; }
+  const g = pickPad(list || []);
   if (!g) { if (padOn) { padOn = false; document.body.classList.remove('pad'); } return null; }
   if (!padOn) { padOn = true; document.body.classList.add('pad'); }
-  return { lx: dz(g.axes[0] || 0), ly: dz(g.axes[1] || 0), rx: dz(g.axes[2] || 0), ry: dz(g.axes[3] || 0), b: Array.from(g.buttons, x => x ? x.value : 0) };
+  if (g.id !== padSeen) { padSeen = g.id; toast(`Controller ready · ${g.id.replace(/\s*\(.*$/, '').slice(0, 40) || 'gamepad'}`); }
+  const ax = i => g.axes[i] || 0, bt = i => g.buttons[i] ? g.buttons[i].value : 0;
+  if (g.mapping === 'standard' || !/054c|dualsense|dualshock|wireless controller|playstation|sony/i.test(g.id))
+    return { lx: dz(ax(0)), ly: dz(ax(1)), rx: dz(ax(2)), ry: dz(ax(3)), b: Array.from(g.buttons, x => x ? x.value : 0) };
+  // Sony pads reported without the standard layout: buttons square, cross, circle, triangle, L1, R1, L2, R2, create, options, L3, R3;
+  // sticks on axes 0/1 and 2/5, triggers on axes 3/4 running from -1 to 1
+  const six = g.axes.length > 5, trig = i => six ? (ax(i) + 1) / 2 : 0;
+  return {
+    lx: dz(ax(0)), ly: dz(ax(1)), rx: dz(ax(2)), ry: dz(six ? ax(5) : ax(3)),
+    b: [bt(1), bt(2), bt(0), bt(3), bt(4), bt(5), Math.max(bt(6), trig(3)), Math.max(bt(7), trig(4)), bt(8), bt(9), bt(10), bt(11)]
+  };
 }
 addEventListener('gamepadconnected', () => toast('Controller connected'));
 addEventListener('gamepaddisconnected', () => toast('Controller disconnected'));
