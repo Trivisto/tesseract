@@ -1,0 +1,758 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Tesseract</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#060504">
+<meta name="description" content="Fly through an endless lattice of light. Works on computers and phones, with keyboard, touch or a game controller.">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500&family=Unbounded:wght@300;600&display=swap">
+<style>
+/* Layout: full-bleed raymarched lattice; a quiet readout top-left, a target marker that floats over the view, menus centred. Single dark look by design. */
+:root{
+  color-scheme: dark;
+  --void:#060504; --ink:#f1e9d8; --dim:#9b907e; --gold:#ecc985; --warn:#e2785e;
+  --glass:rgba(10,8,6,.6); --hair:rgba(236,201,133,.24);
+  --display:'Unbounded','Arial Black',system-ui,sans-serif;
+  --serif:'Cormorant Garamond',Georgia,serif;
+  --body:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --mono:'IBM Plex Mono',ui-monospace,Consolas,monospace;
+}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;background:var(--void);color:var(--ink);overflow:hidden;font-family:var(--body)}
+canvas#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:default}
+.hud{position:fixed;z-index:5;pointer-events:none}
+#read{top:calc(18px + env(safe-area-inset-top,0px));left:max(20px,env(safe-area-inset-left,0px));padding:12px 18px 12px 14px;border-left:1px solid var(--hair);background:linear-gradient(100deg,rgba(8,6,4,.55),rgba(8,6,4,0))}
+.eyebrow{font:500 10px/1.3 var(--mono);letter-spacing:.18em;text-transform:uppercase;color:var(--dim)}
+#count{font:700 40px/1 var(--serif);color:var(--gold);margin-top:4px;text-shadow:0 0 16px rgba(236,201,133,.4)}
+#count small{font:500 20px var(--serif);color:var(--dim)}
+#snd{pointer-events:auto;margin-top:8px;padding:0;background:none;border:0;cursor:pointer;font:400 11px/1.4 var(--mono);color:var(--gold);letter-spacing:.04em}
+#snd.warn{color:var(--warn);text-decoration:underline}
+#dist{margin-top:6px;font:400 11px/1.4 var(--mono);color:var(--dim);letter-spacing:.05em;font-variant-numeric:tabular-nums}
+#marker{width:22px;height:22px;margin:-11px 0 0 -11px;left:0;top:0;border:1.5px solid var(--gold);transform:rotate(45deg);box-shadow:0 0 14px rgba(236,201,133,.7)}
+#marker.off{border-style:dashed;opacity:.8}
+#hint{left:50%;transform:translateX(-50%);bottom:calc(22px + env(safe-area-inset-bottom,0px));font:400 11px/1.8 var(--mono);color:var(--dim);letter-spacing:.04em;text-align:center;transition:opacity 1.2s;max-width:calc(100vw - 32px)}
+#hint kbd{font:500 10px var(--mono);color:var(--ink);border:1px solid var(--hair);border-radius:2px;padding:0 4px}
+#toast{left:50%;top:calc(50% - 90px);transform:translateX(-50%);padding:9px 18px;font:500 22px/1.3 var(--serif);text-align:center;background:var(--glass);border-radius:2px;transition:opacity .4s;max-width:min(520px,calc(100vw - 28px))}
+#fps{right:max(14px,env(safe-area-inset-right,0px));top:calc(14px + env(safe-area-inset-top,0px));font:400 10px/1 var(--mono);color:var(--dim)}
+#overlay{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 45%,rgba(24,18,10,.55),rgba(6,5,4,.9));padding:max(16px,env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) max(16px,env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));overflow:auto}
+.card{max-width:540px;width:100%;display:flex;flex-direction:column;gap:16px}
+.card h1{font:300 clamp(40px,9vw,78px)/1 var(--display);letter-spacing:-.02em;margin:0}
+.card h1 b{font-weight:600;color:var(--gold)}
+.card h2{font:500 clamp(30px,5vw,42px)/1.1 var(--serif);margin:0}
+.card p{font:400 15px/1.65 var(--body);color:#d6ccb8;margin:0;max-width:62ch}
+.card .keys{font:400 12px/1.9 var(--mono);color:var(--dim)}
+.card .keys kbd{font:500 11px var(--mono);color:var(--ink);border:1px solid var(--hair);border-radius:3px;padding:1px 5px}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.cta{font:600 13px/1 var(--display);letter-spacing:.04em;color:#140e07;background:var(--gold);border:0;border-radius:2px;padding:15px 22px;cursor:pointer}
+.cta:hover{filter:brightness(1.08)}
+.ghost{font:500 12px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink);background:transparent;border:1px solid var(--hair);border-radius:2px;padding:14px 16px;cursor:pointer}
+.ghost:hover{border-color:var(--gold)}
+.cta:focus-visible,.ghost:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+#touch{right:max(14px,env(safe-area-inset-right,0px));bottom:calc(26px + env(safe-area-inset-bottom,0px));display:none;grid-template-columns:repeat(2,62px);gap:8px;pointer-events:auto}
+#touch button{height:54px;font:500 11px/1.1 var(--mono);color:var(--ink);background:var(--glass);border:1px solid var(--hair);border-radius:6px;touch-action:none;user-select:none;-webkit-user-select:none}
+#joy{left:max(22px,env(safe-area-inset-left,0px));bottom:calc(26px + env(safe-area-inset-bottom,0px));width:132px;height:132px;border-radius:50%;border:1px solid var(--hair);background:rgba(10,8,6,.3);display:none;pointer-events:auto;touch-action:none}
+#knob{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;background:rgba(236,201,133,.28);border:1px solid var(--gold);pointer-events:none}
+#menuBtn{right:max(14px,env(safe-area-inset-right,0px));top:calc(14px + env(safe-area-inset-top,0px));width:44px;height:44px;display:none;pointer-events:auto;background:var(--glass);border:1px solid var(--hair);border-radius:6px;color:var(--ink);font:500 13px var(--mono);cursor:pointer}
+.pad #joy,.pad #touch{display:none!important}
+.nohud #read,.nohud #marker,.nohud #hint,.nohud #fps{display:none!important}
+@media (pointer:coarse){#touch{display:grid}#hint{display:none}#joy{display:block}#menuBtn{display:block}}
+@media (prefers-reduced-motion:reduce){#toast,#hint{transition:none}}
+</style>
+
+<canvas id="view" aria-label="First-person view inside an endless lattice of light"></canvas>
+<div id="read" class="hud">
+  <div class="eyebrow">Signals found</div>
+  <div id="count">0<small> / 7</small></div>
+  <div id="dist">Next signal · — m</div>
+  <button id="snd" type="button">Music starting…</button>
+</div>
+<div id="marker" class="hud" hidden></div>
+<div id="hint" class="hud"><kbd>Mouse</kbd> look · <kbd>W A S D</kbd> fly · <kbd>Space</kbd>/<kbd>C</kbd> up/down · <kbd>Q</kbd>/<kbd>E</kbd> roll · <kbd>Shift</kbd> fast · <kbd>Esc</kbd> free the mouse</div>
+<div id="toast" class="hud" hidden></div>
+<div id="fps" class="hud" hidden></div>
+<div id="joy" class="hud" aria-label="Move"><div id="knob"></div></div>
+<div id="touch" class="hud">
+  <button id="tUp" type="button">Up</button><button id="tRl" type="button">Roll ⟲</button>
+  <button id="tDown" type="button">Down</button><button id="tRr" type="button">Roll ⟳</button>
+</div>
+<button id="menuBtn" class="hud" type="button" aria-label="Pause">II</button>
+<input type="file" id="musicFile" accept="audio/*,.mp3,.m4a,.ogg,.wav,.flac" hidden>
+<div id="overlay"><div class="card" id="card"></div></div>
+
+<script>window.SONG_B64 = "";</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/FXAAShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+<script>
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const S = 4, HS = 2, GOAL = 7;
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const COARSE = matchMedia('(pointer:coarse)').matches;
+
+// ================= renderer =================
+const canvas = $('view');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
+const DPR = Math.max(1, devicePixelRatio || 1);
+const PR_MAX = Math.min(COARSE ? DPR : DPR * 1.5, 2), PR_MIN = COARSE ? Math.min(DPR, 1.25) : 1;
+let pr = PR_MAX;
+const scene = new THREE.Scene();
+const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+const view = new THREE.PerspectiveCamera(80, 1, 0.1, 2000);
+
+const uniforms = {
+  uRes: { value: new THREE.Vector2(1, 1) }, uTime: { value: 0 }, uCam: { value: new THREE.Vector3() },
+  uRot: { value: new THREE.Matrix3() }, uFov: { value: Math.tan(THREE.MathUtils.degToRad(40)) },
+  uRip: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 0, -100)) },
+  uBeacon: { value: new THREE.Vector3() }, uBeaconOn: { value: 1 }, uFold: { value: 0 }, uOff: { value: new THREE.Vector3() }
+};
+const frag = `
+precision highp float;
+#define MAXI ${COARSE ? 120 : 200}
+#define TMAX ${COARSE ? '150.0' : '240.0'}
+uniform vec2 uRes; uniform float uTime; uniform vec3 uCam; uniform mat3 uRot; uniform float uFov;
+uniform vec4 uRip[4]; uniform vec3 uBeacon; uniform float uBeaconOn; uniform float uFold; uniform vec3 uOff;
+varying vec2 vUv;
+#define S 4.0
+#define HS 2.0
+#define R 0.075
+#define J 0.135
+// ---------- world 1: lattice of light ----------
+vec2 lat(vec3 p){
+  vec3 a = HS - abs(mod(p, S) - HS);
+  float bar = min(max(a.y, a.z), min(max(a.x, a.z), max(a.x, a.y))) - R;
+  float jn = max(a.x, max(a.y, a.z)) - J;
+  return vec2(bar, jn);
+}
+float map(vec3 p){ vec2 d = lat(p); return min(d.x, d.y); }
+vec3 nrm(vec3 p, float e){
+  const vec2 k = vec2(1.0, -1.0);
+  return normalize(k.xyy * map(p + k.xyy * e) + k.yyx * map(p + k.yyx * e) + k.yxy * map(p + k.yxy * e) + k.xxx * map(p + k.xxx * e));
+}
+float ripple(vec3 p){
+  float r = 0.0;
+  for (int i = 0; i < 4; i++) {
+    float age = uTime - uRip[i].w;
+    if (age < 0.0 || age > 12.0) continue;
+    float d = length(p - uRip[i].xyz), front = age * 24.0;
+    r += exp(-(d - front) * (d - front) * 0.06) * exp(-age * 0.3);
+  }
+  return r;
+}
+vec3 worldLattice(vec3 ro, vec3 rd, float pix){
+  float t = 0.01, glow = 0.0, gB = 0.0;
+  bool hit = false, isB = false;
+  for (int i = 0; i < MAXI; i++) {
+    vec3 p = ro + rd * t;
+    vec2 d2 = lat(p);
+    float dB = uBeaconOn > 0.5 ? length(p - uBeacon) - 0.45 : 1e5;
+    float dl = min(d2.x, d2.y);
+    float d = min(dl, dB);
+    if (d < max(0.0006, t * pix * 0.3)) { hit = true; isB = dB < dl; break; }
+    float len = d * (1.0 + t * 0.003);
+    glow += exp(-t * 0.065) * exp(-max(d2.x, 0.0) / 0.035) * len;
+    gB += exp(-max(dB, 0.0) / 0.8) * len;
+    t += len;
+    if (t > TMAX) break;
+  }
+  vec3 bg = vec3(0.012, 0.009, 0.006);
+  float depth = 1.0 - exp(-t * 0.05);
+  vec3 warm = mix(vec3(1.0, 0.95, 0.86), vec3(1.0, 0.64, 0.28), depth);
+  float rp = ripple(ro + rd * min(t, 100.0));
+  vec3 col = bg;
+  if (hit) {
+    vec3 p = ro + rd * t;
+    if (isB) col = vec3(1.0, 0.78, 0.45) * 4.0;
+    else {
+      vec3 a = HS - abs(mod(p, S) - HS);
+      vec2 d2 = lat(p);
+      vec3 n = nrm(p, max(0.0008, t * pix * 0.4));
+      float fade = exp(-t * 0.024);
+      vec3 l = normalize(vec3(0.4, 0.75, 0.5));
+      if (d2.y < d2.x) {
+        float spec = pow(max(dot(reflect(rd, n), l), 0.0), 20.0);
+        col = vec3(0.2, 0.19, 0.18) * (0.35 + 0.65 * abs(dot(n, l))) + warm * spec * 0.7 + warm * 0.08;
+      } else {
+        float c;
+        if (a.x >= a.y && a.x >= a.z) c = min(a.y, a.z);
+        else if (a.y >= a.z) c = min(a.x, a.z);
+        else c = min(a.x, a.y);
+        float strip = 1.0 - smoothstep(0.5 * R, 0.82 * R, c);
+        vec3 metal = vec3(0.16, 0.15, 0.14) * (0.4 + 0.6 * abs(dot(n, l))) + warm * 0.05;
+        col = mix(metal, warm * 1.45, strip);
+      }
+      col *= 1.0 + rp * 3.0;
+      col = mix(bg, col, fade);
+    }
+  }
+  col += warm * glow * 0.7 * (1.0 + rp * 2.0) * (1.0 + uFold * 0.8);
+  col += vec3(1.0, 0.72, 0.38) * gB * 0.4 * uBeaconOn;
+  return col;
+}
+void main(){
+  vec2 uv = vUv * 2.0 - 1.0; uv.x *= uRes.x / uRes.y;
+  vec3 rd = normalize(uRot * vec3(uv * uFov, -1.0));
+  float pix = 2.0 * uFov / uRes.y;
+  vec3 col = worldLattice(uCam, rd, pix);
+  gl_FragColor = vec4(col, 1.0);
+}`;
+const mat = new THREE.ShaderMaterial({
+  uniforms, fragmentShader: frag, depthTest: false, depthWrite: false,
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }'
+});
+scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat));
+
+let composer = null, bloom = null, filmPass = null, fxaa = null;
+if (THREE.EffectComposer && THREE.RenderPass && THREE.UnrealBloomPass && THREE.ShaderPass) {
+  try {
+    composer = new THREE.EffectComposer(renderer);
+    composer.addPass(new THREE.RenderPass(scene, quadCam));
+    bloom = new THREE.UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.32, 0.88);
+    composer.addPass(bloom);
+    filmPass = new THREE.ShaderPass({
+      uniforms: { tDiffuse: { value: null }, time: { value: 0 }, res: { value: new THREE.Vector2(1, 1) } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: [
+        'uniform sampler2D tDiffuse; uniform float time; uniform vec2 res; varying vec2 vUv;',
+        'float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }',
+        'void main(){',
+        '  vec2 c = vUv - 0.5; float d = dot(c, c);',
+        '  vec2 px = 1.0 / res;',
+        '  vec3 col = texture2D(tDiffuse, vUv).rgb;',
+        '  vec3 nb = texture2D(tDiffuse, vUv + vec2(px.x, 0.0)).rgb + texture2D(tDiffuse, vUv - vec2(px.x, 0.0)).rgb + texture2D(tDiffuse, vUv + vec2(0.0, px.y)).rgb + texture2D(tDiffuse, vUv - vec2(0.0, px.y)).rgb;',
+        '  col = max(col + (col - nb * 0.25) * 0.4, 0.0);',
+        '  col *= vec3(1.04, 0.98, 0.88);',
+        '  col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);',
+        '  col *= 1.0 - smoothstep(0.15, 0.75, d) * 0.55;',
+        '  col += (h(floor(vUv * res) + fract(time * 13.7) * 91.0) - 0.5) * 0.008;',
+        '  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);',
+        '}'].join('\n')
+    });
+    composer.addPass(filmPass);
+  } catch (e) { composer = null; }
+}
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setPixelRatio(pr); renderer.setSize(w, h, false);
+  const asp = w / h, tv = Math.tan(THREE.MathUtils.degToRad(40));
+  const fv = asp < 1 ? Math.max(tv, Math.tan(THREE.MathUtils.degToRad(36)) / asp) : tv;
+  uniforms.uFov.value = fv; view.fov = THREE.MathUtils.radToDeg(2 * Math.atan(fv));
+  view.aspect = asp; view.updateProjectionMatrix();
+  uniforms.uRes.value.set(w * pr, h * pr);
+  if (composer) { if (composer.setPixelRatio) composer.setPixelRatio(pr); composer.setSize(w, h); }
+  if (filmPass) filmPass.uniforms.res.value.set(w * pr, h * pr);
+  if (fxaa) fxaa.material.uniforms.resolution.value.set(1 / (w * pr), 1 / (h * pr));
+}
+addEventListener('resize', resize); resize();
+
+// ================= world helpers (CPU copy of the lattice) =================
+function sdf(x, y, z) {
+  const ax = HS - Math.abs(x - Math.floor(x / S) * S - HS), ay = HS - Math.abs(y - Math.floor(y / S) * S - HS), az = HS - Math.abs(z - Math.floor(z / S) * S - HS);
+  const dO = Math.min(Math.max(ay, az), Math.max(ax, az), Math.max(ax, ay)) - 0.075;
+  const dJ = Math.max(ax, ay, az) - 0.135;
+  return Math.min(dO, dJ);
+}
+
+// ================= state =================
+const pos = new THREE.Vector3(HS, HS, 3.4), vel = new THREE.Vector3();
+const camQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.08, 0.25, 0, 'YXZ'));
+const AX_X = new THREE.Vector3(1, 0, 0), AX_Y = new THREE.Vector3(0, 1, 0), AX_Z = new THREE.Vector3(0, 0, 1), qTmp = new THREE.Quaternion();
+// every turn is around the camera's own axes, so there is no 'up' to get stuck against
+function turn(yawA, pitchA, rollA) {
+  if (yawA) camQ.multiply(qTmp.setFromAxisAngle(AX_Y, yawA));
+  if (pitchA) camQ.multiply(qTmp.setFromAxisAngle(AX_X, pitchA));
+  if (rollA) camQ.multiply(qTmp.setFromAxisAngle(AX_Z, rollA));
+  camQ.normalize();
+}
+
+let found = 0, started = false, paused = false, finished = false, foldT = -1;
+const beacon = new THREE.Vector3();
+let ripI = 0;
+const T0 = performance.now() / 1000;
+const now = () => performance.now() / 1000 - T0;
+
+function spawnBeacon() {
+  const c = new THREE.Vector3(Math.floor(pos.x / S), Math.floor(pos.y / S), Math.floor(pos.z / S));
+  const dir = new THREE.Vector3().randomDirection ? new THREE.Vector3().randomDirection() : new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
+  const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camQ);
+  dir.addScaledVector(fwd, 0.6).normalize();
+  const cells = 5 + found * 1.5 + Math.random() * 3;
+  c.add(dir.multiplyScalar(cells).round());
+  beacon.set(c.x * S + HS, c.y * S + HS, c.z * S + HS);
+  uniforms.uBeaconOn.value = 1;
+}
+function addRipple(p) {
+  const r = uniforms.uRip.value[ripI++ % 4];
+  r.set(p.x, p.y, p.z, now());
+}
+// keep coordinates small so precision never runs out on a long flight
+function recentre() {
+  const lim = 200;
+  if (Math.abs(pos.x) < lim && Math.abs(pos.y) < lim && Math.abs(pos.z) < lim) return;
+  const sh = new THREE.Vector3(Math.floor(pos.x / (2 * S)) * 2 * S, Math.floor(pos.y / (2 * S)) * 2 * S, Math.floor(pos.z / (2 * S)) * 2 * S);
+  pos.sub(sh); beacon.sub(sh);
+  uniforms.uOff.value.add(sh.clone().divideScalar(S));
+  for (const r of uniforms.uRip.value) { r.x -= sh.x; r.y -= sh.y; r.z -= sh.z; }
+}
+
+// ================= input =================
+const keys = {};
+let locked = false, lockFailed = false, lookX = 0, lookY = 0;
+const hold = { u: false, d: false, rl: false, rr: false };
+addEventListener('keydown', e => {
+  if (!started) return;
+  if (e.target && e.target.closest && e.target.closest('button') && (e.code === 'Space' || e.code === 'Enter')) return;
+  keys[e.code] = true;
+  if (e.code === 'KeyM') toggleMute();
+  if (e.code === 'KeyP') $('fps').hidden = !$('fps').hidden;
+  if (e.code === 'KeyF') toggleFull();
+  if (e.code === 'KeyH') setHud(!hudOn);
+  if (e.code.startsWith('Arrow')) e.preventDefault();
+  if (e.code === 'Space') e.preventDefault();
+});
+addEventListener('keyup', e => { keys[e.code] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+function tryLock() {
+  if (lockFailed || COARSE || !canvas.requestPointerLock) return;
+  try {
+    const p = canvas.requestPointerLock({ unadjustedMovement: true });
+    if (p && p.catch) p.catch(() => { try { const q = canvas.requestPointerLock(); if (q && q.catch) q.catch(() => { lockFailed = true; }); } catch (e) { lockFailed = true; } });
+  } catch (e) { lockFailed = true; }
+}
+document.addEventListener('pointerlockchange', () => {
+  const was = locked;
+  locked = document.pointerLockElement === canvas;
+  if (was && !locked && started && $('overlay').hidden) showPause();
+});
+document.addEventListener('pointerlockerror', () => { lockFailed = true; });
+addEventListener('mousemove', e => { if (locked) { lookX += e.movementX; lookY += e.movementY; } });
+let drag = null;
+canvas.addEventListener('pointerdown', e => {
+  audioInit();
+  if (!started || paused) return;
+  if (locked) { pluck(); return; }
+  if (drag) return;
+  drag = { x: e.clientX, y: e.clientY, moved: 0, id: e.pointerId };
+  if (canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', e => {
+  if (drag && drag.id === e.pointerId) {
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.moved += Math.abs(dx) + Math.abs(dy);
+    drag.x = e.clientX; drag.y = e.clientY;
+    const k = COARSE ? -0.0055 : 0.005;
+    turn(dx * k, dy * k, 0);
+  }
+});
+canvas.addEventListener('pointercancel', e => { if (drag && e.pointerId === drag.id) drag = null; });
+canvas.addEventListener('pointerup', e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const tap = drag.moved < 8; drag = null;
+  if (!tap) return;
+  if (!lockFailed && !COARSE && !locked) { tryLock(); return; }
+  pluck();
+});
+function holdBtn(id, flag) {
+  const el = $(id);
+  el.addEventListener('pointerdown', e => { e.preventDefault(); hold[flag] = true; audioInit(); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => el.addEventListener(ev, () => { hold[flag] = false; }));
+}
+holdBtn('tUp', 'u'); holdBtn('tDown', 'd'); holdBtn('tRl', 'rl'); holdBtn('tRr', 'rr');
+// phone: a thumb stick on the left moves you, dragging anywhere else looks around, a tap plucks
+const joy = { x: 0, y: 0, id: null }, joyEl = $('joy'), knob = $('knob');
+function joyMove(e) {
+  const r = joyEl.getBoundingClientRect(), R = r.width / 2;
+  let x = (e.clientX - r.left - R) / R, y = (e.clientY - r.top - R) / R;
+  const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; }
+  joy.x = x; joy.y = y; knob.style.transform = `translate(${x * R * 0.6}px, ${y * R * 0.6}px)`;
+}
+joyEl.addEventListener('pointerdown', e => { e.preventDefault(); audioInit(); joy.id = e.pointerId; if (joyEl.setPointerCapture) joyEl.setPointerCapture(e.pointerId); joyMove(e); });
+joyEl.addEventListener('pointermove', e => { if (e.pointerId === joy.id) joyMove(e); });
+['pointerup', 'pointercancel'].forEach(ev => joyEl.addEventListener(ev, e => { if (e.pointerId !== joy.id) return; joy.id = null; joy.x = 0; joy.y = 0; knob.style.transform = ''; }));
+$('menuBtn').addEventListener('click', () => { if (started && !paused) showPause(); });
+// ---- HUD and fullscreen
+let hudOn = false;
+function setHud(v) { hudOn = v; document.body.classList.toggle('nohud', !v); }
+let fsPref = COARSE;
+function goFull() {
+  const el = document.documentElement, fn = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!fn || document.fullscreenElement || document.webkitFullscreenElement) return;
+  try { const r = fn.call(el, { navigationUI: 'hide' }); if (r && r.catch) r.catch(() => { }); } catch (e) { }
+}
+function toggleFull() {
+  if (document.fullscreenElement || document.webkitFullscreenElement) { fsPref = false; try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) { } }
+  else { fsPref = true; goFull(); }
+  renderFsBtn();
+}
+function renderFsBtn() { const b = $('fsBtn'); if (b) b.textContent = `Fullscreen · ${fsPref ? 'on' : 'off'}`; }
+document.addEventListener('fullscreenchange', () => {
+  if (document.fullscreenElement && COARSE && screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => { }); if (document.fullscreenElement && started && !paused && !locked) tryLock(); });
+
+// pluck: march the view ray on the CPU, ripple from where it lands
+const fwdV = new THREE.Vector3();
+function lookDir(out) { return out.set(0, 0, -1).applyQuaternion(camQ); }
+function pluck() {
+  lookDir(fwdV);
+  let t = 0.05, hit = null;
+  for (let i = 0; i < 500 && t < 80; i++) {
+    const x = pos.x + fwdV.x * t, y = pos.y + fwdV.y * t, z = pos.z + fwdV.z * t;
+    const d = sdf(x, y, z);
+    if (d < 0.01) { hit = new THREE.Vector3(x, y, z); break; }
+    t += Math.max(d, 0.01);
+  }
+  const p = hit || pos.clone().addScaledVector(fwdV, 6);
+  addRipple(p);
+  pluckSound(hit ? 0.9 : 0.5, t);
+}
+
+// ================= audio =================
+let actx = null, master = null, musicGain = null, muted = false;
+let hum = null, humGain = null, humPan = null;
+function audioInit() {
+  try {
+    if (!actx) {
+      actx = new (window.AudioContext || window.webkitAudioContext)();
+      master = actx.createGain(); master.gain.value = muted ? 0 : 0.8; master.connect(actx.destination);
+      musicGain = actx.createGain(); musicGain.gain.value = 0.75; musicGain.connect(master);
+      humGain = actx.createGain(); humGain.gain.value = 0;
+      humPan = actx.createStereoPanner ? actx.createStereoPanner() : null;
+      const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900;
+      hum = actx.createOscillator(); hum.type = 'triangle'; hum.frequency.value = 220;
+      const hum2 = actx.createOscillator(); hum2.type = 'sine'; hum2.frequency.value = 330.5;
+      hum.connect(lp); hum2.connect(lp); lp.connect(humGain);
+      if (humPan) { humGain.connect(humPan); humPan.connect(master); } else humGain.connect(master);
+      hum.start(); hum2.start();
+    }
+    if (actx.state === 'suspended') actx.resume();
+  } catch (e) { /* effects unavailable */ }
+  startSong();
+}
+// music: an <audio> element first; if the browser refuses it or it never starts, the same bytes are decoded and played through Web Audio
+let songName = '', songEl = null, songBytes = null, songState = 'none', waSrc = null, waBuf = null, waStart = 0, songWatch = 0;
+(() => {
+  try {
+    if (!window.SONG_B64 || window.SONG_B64.length < 100) return;
+    const bin = atob(window.SONG_B64), u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    window.SONG_B64 = null;
+    setupSong(new Blob([u], { type: 'audio/mpeg' }), u, 'Cornfield Chase');
+  } catch (e) { songState = 'error'; console.warn('Song could not be prepared', e); }
+})();
+function setupSong(blob, bytes, name) {
+  stopScore();
+  if (songEl) { try { songEl.pause(); } catch (e) { } }
+  if (waSrc) { try { waSrc.stop(); } catch (e) { } waSrc = null; }
+  waBuf = null; songBytes = bytes; songName = name;
+  const el = songEl = new Audio(URL.createObjectURL(blob));
+  el.loop = true; el.volume = 0.8; el.preload = 'auto';
+  el.addEventListener('playing', () => { if (el === songEl && songState !== 'wa') setSongState('playing'); });
+  el.addEventListener('pause', () => { if (el === songEl && !muted && songState === 'playing') setSongState('paused'); });
+  el.addEventListener('error', () => { if (el === songEl && songState !== 'wa') webAudioSong(); });
+  songState = 'ready';
+}
+function setSongState(st) { songState = st; renderSound(); if (!hudOn && (st === 'error' || st === 'blocked')) toast(st === 'error' ? 'Music could not load' : 'Music blocked · press M twice'); }
+function startSong() {
+  if (muted || songState === 'wa' || songState === 'decoding' || (songState === 'score' && !songEl)) return;
+  if (!songEl) { startScore(); return; }
+  const p = songEl.play();
+  if (p && p.catch) p.catch(err => { console.warn('<audio> refused:', err && err.name); webAudioSong(); });
+  clearTimeout(songWatch);
+  songWatch = setTimeout(() => { if (!muted && songState !== 'playing' && songState !== 'wa') webAudioSong(); }, 2500);
+}
+function webAudioSong() {
+  if (!songBytes || songState === 'wa' || songState === 'decoding') return;
+  if (!actx) { setSongState('blocked'); return; }
+  try { if (songEl) songEl.pause(); } catch (e) { }
+  setSongState('decoding');
+  const fail = e => { console.warn('Song could not be decoded', e); setSongState('error'); };
+  try {
+    const pr = actx.decodeAudioData(songBytes.buffer.slice(0), buf => { waBuf = buf; playWa(); }, fail);
+    if (pr && pr.catch) pr.catch(fail);
+  } catch (e) { fail(e); }
+}
+function playWa() {
+  if (waSrc || !waBuf) return;
+  if (actx.state === 'suspended') actx.resume();
+  waSrc = actx.createBufferSource(); waSrc.buffer = waBuf; waSrc.loop = true;
+  waSrc.connect(musicGain); waSrc.start(); waStart = actx.currentTime;
+  setSongState('wa');
+}
+function songClock() {
+  const sec = songState === 'wa' ? (actx.currentTime - waStart) % waBuf.duration : songEl ? songEl.currentTime : 0;
+  return `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+}
+// original generative music: slow pads under scattered bell notes with an echo; used when no song file is built in
+let score = null;
+function startScore() {
+  if (score || !actx) return;
+  const out = actx.createGain(); out.gain.value = 0.0001; out.connect(musicGain);
+  out.gain.setTargetAtTime(0.9, actx.currentTime, 1.5);
+  const dly = actx.createDelay(1.5), fb = actx.createGain(), wet = actx.createGain();
+  dly.delayTime.value = 0.62; fb.gain.value = 0.38; wet.gain.value = 0.35;
+  dly.connect(fb); fb.connect(dly); dly.connect(wet); wet.connect(out);
+  const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1100; lp.connect(out);
+  const CH = [[50, 57, 62, 65, 69], [46, 53, 57, 62, 65], [45, 53, 57, 60, 64], [48, 55, 62, 64, 67]];
+  const mtof = m => 440 * Math.pow(2, (m - 69) / 12), BAR = 7.2;
+  let next = actx.currentTime + 0.1, idx = 0;
+  function pad(time, notes) {
+    notes.slice(0, 4).forEach((m, i) => [-5, 5].forEach(det => {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = 'sawtooth'; o.frequency.value = mtof(i ? m : m - 12); o.detune.value = det;
+      g.gain.setValueAtTime(0.0001, time); g.gain.exponentialRampToValueAtTime(0.016, time + 2.2);
+      g.gain.setValueAtTime(0.016, time + BAR - 1.2); g.gain.exponentialRampToValueAtTime(0.0001, time + BAR + 2.5);
+      o.connect(g); g.connect(lp); o.start(time); o.stop(time + BAR + 2.6);
+    }));
+  }
+  function bell(time, m, v) {
+    [1, 3.01].forEach((h, i) => {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = 'sine'; o.frequency.value = mtof(m) * h;
+      g.gain.setValueAtTime(0.0001, time); g.gain.exponentialRampToValueAtTime(v / (1 + i * 3), time + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, time + 3.5 / (1 + i));
+      o.connect(g); g.connect(out); g.connect(dly); o.start(time); o.stop(time + 3.6);
+    });
+  }
+  function tick() {
+    while (next < actx.currentTime + 1.5) {
+      const ch = CH[idx % CH.length];
+      pad(next, ch);
+      for (let k = 0; k < 6; k++) if (Math.random() < 0.55) bell(next + k * BAR / 6, ch[1 + Math.floor(Math.random() * 4)] + (Math.random() < 0.4 ? 24 : 12), 0.05);
+      next += BAR; idx++;
+    }
+  }
+  tick();
+  score = { out, iv: setInterval(tick, 500) };
+  setSongState('score');
+}
+function stopScore() {
+  if (!score) return;
+  clearInterval(score.iv); const o = score.out; score = null;
+  o.gain.setTargetAtTime(0.0001, actx.currentTime, 0.4); setTimeout(() => o.disconnect(), 3000);
+}
+function renderSound() {
+  const el = $('snd'); if (!el) return;
+  const on = songState === 'playing' || songState === 'wa';
+  const txt = muted ? 'Sound off · press M' : songState === 'score' ? '♪ Original score' : !songEl ? 'No music · add a file from the menu' : on ? `♪ ${songName} · ${songClock()}` : songState === 'blocked' ? 'Music blocked · click here' : songState === 'error' ? 'Music could not load' : songState === 'decoding' ? 'Music loading…' : 'Music starting…';
+  if (el.textContent !== txt) el.textContent = txt;
+  el.classList.toggle('warn', songState === 'blocked' || songState === 'error');
+}
+const NOTES = [196, 220, 261.6, 293.7, 329.6, 392, 440];
+function pluckSound(vol, dist) {
+  if (!actx) return;
+  const t = actx.currentTime, f = NOTES[Math.floor(Math.random() * NOTES.length)] * (dist < 20 ? 2 : 1);
+  [1, 2.01, 3.02].forEach((m, i) => {
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = i ? 'sine' : 'triangle'; o.frequency.value = f * m;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16 * vol / (i + 1), t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 2.6 / (i + 1));
+    o.connect(g); g.connect(master); o.start(t); o.stop(t + 2.8);
+  });
+}
+function chime() {
+  if (!actx) return;
+  [0, 2, 4, 6].forEach((n, i) => setTimeout(() => pluckSound(1, 5), i * 130));
+}
+function toggleMute() {
+  muted = !muted;
+  if (master) master.gain.value = muted ? 0 : 0.8;
+  if (songEl && songState !== 'wa') { if (muted) songEl.pause(); else startSong(); }
+  renderSound();
+  const b = $('pmute'); if (b) b.textContent = muted ? 'Sound off' : 'Sound on';
+  toast(muted ? 'Sound off' : 'Sound on');
+}
+
+const fsBtn = () => `<button class="ghost" id="fsBtn" type="button">Fullscreen · ${fsPref ? 'on' : 'off'}</button>`;
+const musicBtn = () => songBytes ? '' : `<button class="ghost" id="musicBtn" type="button">Add music</button>`;
+function wireMode() {
+  const f = $('fsBtn'); if (f) f.addEventListener('click', () => { fsPref = !fsPref; renderFsBtn(); });
+  const m = $('musicBtn'); if (m) m.addEventListener('click', () => { audioInit(); $('musicFile').click(); });
+}
+$('musicFile').addEventListener('change', e => {
+  const file = e.target.files && e.target.files[0]; if (!file) return;
+  file.arrayBuffer().then(buf => {
+    setupSong(file, new Uint8Array(buf), file.name.replace(/\.[^.]+$/, ''));
+    startSong(); const m = $('musicBtn'); if (m) m.remove(); toast(`♪ ${songName}`);
+  }).catch(() => toast('That file could not be read'));
+});
+
+// ================= HUD & menus =================
+let toastT = 0;
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; t.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => { t.style.opacity = 0; setTimeout(() => t.hidden = true, 420); }, 2600); }
+function renderCount() { $('count').innerHTML = `${found}<small> / ${GOAL}</small>`; }
+function overlay(html, wire) {
+  $('card').innerHTML = html; $('overlay').hidden = false; $('marker').hidden = true;
+  wire(); const f = $('card').querySelector('button'); if (f) setTimeout(() => f.focus(), 30);
+}
+const touchHTML = `<div class="keys">Left thumb stick to fly &nbsp; drag anywhere to look &nbsp; tap to pluck<br><kbd>Up</kbd>/<kbd>Down</kbd> to rise and sink &nbsp; <kbd>Roll</kbd> to turn over &nbsp; <kbd>II</kbd> to pause<br>Controller: left stick fly &nbsp; right stick look &nbsp; LT/RT down and up &nbsp; LB/RB roll &nbsp; A pluck &nbsp; B boost &nbsp; Y HUD &nbsp; Start pause</div>`;
+const keysHTML = `<div class="keys"><kbd>Mouse</kbd> look, all the way round &nbsp; <kbd>W A S D</kbd> fly &nbsp; <kbd>Space</kbd>/<kbd>C</kbd> up and down &nbsp; <kbd>Shift</kbd> faster<br><kbd>←</kbd>/<kbd>→</kbd> or <kbd>Q</kbd>/<kbd>E</kbd> roll &nbsp; <kbd>↑</kbd>/<kbd>↓</kbd> tilt &nbsp; <kbd>Click</kbd> pluck<br><kbd>H</kbd> show the HUD &nbsp; <kbd>F</kbd> fullscreen &nbsp; <kbd>M</kbd> sound &nbsp; <kbd>Esc</kbd> free the mouse and pause<br>Controller: left stick fly &nbsp; right stick look &nbsp; LT/RT down and up &nbsp; LB/RB roll &nbsp; A pluck &nbsp; B boost &nbsp; Y HUD &nbsp; Start pause</div>`;
+function begin(fromPad) {
+  startSong(); audioInit(); $('overlay').hidden = true; paused = false; started = true;
+  if (fromPad === true) { if (!actx || actx.state !== 'running') setTimeout(() => toast('Tap the screen once to turn the sound on'), 600); }
+  else { tryLock(); if (fsPref) goFull(); }
+  if (COARSE) setTimeout(() => { if (innerHeight > innerWidth) toast('Turn your phone sideways for the full view'); }, 1500);
+}
+function showTitle() {
+  overlay(`<h1>Tess<b>eract</b></h1>
+    <p>You have fallen out of three dimensions. The cube of light around you repeats in every direction without end. Somewhere in the lattice, seven warm signals are waiting. Follow the marker and the hum, and fly into each one.</p>
+    ${COARSE ? touchHTML : keysHTML}
+    <div class="row"><button class="cta" id="go" type="button">Enter</button>${fsBtn()}${musicBtn()}</div>`,
+    () => { wireMode(); $('go').addEventListener('click', () => { begin(); setTimeout(() => { $('hint').style.opacity = '0'; }, 9000); }); });
+}
+function showPause() {
+  paused = true;
+  overlay(`<div class="eyebrow">Paused</div><h2>The lattice waits</h2>
+    <p>Your mouse is free. Press <b>Resume</b> to go back in; the mouse will be captured again. Press Esc at any time to free it.</p>
+    ${COARSE ? touchHTML : keysHTML}
+    <div class="row"><button class="cta" id="go" type="button">Resume</button><button class="ghost" id="pmute" type="button">${muted ? 'Sound off' : 'Sound on'}</button>${fsBtn()}${musicBtn()}</div>`,
+    () => { wireMode(); $('go').addEventListener('click', begin); $('pmute').addEventListener('click', () => { audioInit(); toggleMute(); }); });
+}
+function showEnd() {
+  if (document.pointerLockElement) document.exitPointerLock();
+  paused = true;
+  overlay(`<div class="eyebrow">Seven of seven</div><h2>The lattice lights up</h2>
+    <p>Every signal is found, and the whole structure brightens. You can stay and fly as long as you like.</p>
+    <div class="row"><button class="cta" id="go" type="button">Keep flying</button><button class="ghost" id="again" type="button">Play again</button></div>`,
+    () => {
+      $('go').addEventListener('click', begin);
+      $('again').addEventListener('click', () => { found = 0; finished = false; foldT = -1; uniforms.uFold.value = 0; renderCount(); spawnBeacon(); begin(); });
+    });
+}
+
+// ================= game controller =================
+let padPrev = [], padOn = false;
+const dz = v => Math.abs(v) < 0.15 ? 0 : (v - Math.sign(v) * 0.15) / 0.85;
+function readPad() {
+  let list = [];
+  try { list = navigator.getGamepads ? navigator.getGamepads() : []; } catch (e) { }
+  let g = null;
+  for (const x of list) if (x && x.connected) { g = x; break; }
+  if (!g) { if (padOn) { padOn = false; document.body.classList.remove('pad'); } return null; }
+  if (!padOn) { padOn = true; document.body.classList.add('pad'); }
+  return { lx: dz(g.axes[0] || 0), ly: dz(g.axes[1] || 0), rx: dz(g.axes[2] || 0), ry: dz(g.axes[3] || 0), b: Array.from(g.buttons, x => x ? x.value : 0) };
+}
+addEventListener('gamepadconnected', () => toast('Controller connected'));
+addEventListener('gamepaddisconnected', () => toast('Controller disconnected'));
+
+// ================= main loop =================
+const acc = new THREE.Vector3(), right = new THREE.Vector3(), upV = new THREE.Vector3(0, 1, 0), tmp = new THREE.Vector3();
+let lastSnd = 0, lastT = performance.now() / 1000, ftSum = 0, ftN = 0, bestDt = 1, goodWins = 0;
+function adapt(dt) {
+  if (dt > 0.003) bestDt = Math.min(bestDt * 1.0008, dt);
+  ftSum += dt; ftN++;
+  if (ftN < 30) return;
+  const avg = ftSum / ftN; ftSum = 0; ftN = 0;
+  if (!$('fps').hidden) $('fps').textContent = `${Math.round(1 / avg)} fps · ${Math.round(pr * 100)}% res`;
+  if (avg > bestDt * 1.18 && pr > PR_MIN) { pr = Math.max(PR_MIN, pr - 0.08); goodWins = 0; resize(); }
+  else if (avg < bestDt * 1.05 && pr < PR_MAX) { if (++goodWins >= 4) { pr = Math.min(PR_MAX, pr + 0.04); goodWins = 0; resize(); } }
+}
+function frame() {
+  requestAnimationFrame(frame);
+  const tNow = performance.now() / 1000, rawDt = tNow - lastT, dt = Math.min(0.05, rawDt); lastT = tNow;
+  adapt(rawDt);
+  const time = now();
+  const playing = started && !paused;
+
+  if (locked) turn(-lookX * 0.0021, -lookY * 0.0021, 0);
+  lookX = 0; lookY = 0;
+  const gp = readPad();
+  if (gp) {
+    const pressed = i => gp.b[i] > 0.5 && !(padPrev[i] > 0.5);
+    if (!started || paused) { if ((pressed(0) || pressed(9)) && !$('overlay').hidden) begin(true); }
+    else {
+      if (pressed(9)) showPause();
+      if (pressed(0)) pluck();
+      if (pressed(3)) setHud(!hudOn);
+      turn(-gp.rx * 2.4 * dt, -gp.ry * 2.0 * dt, ((gp.b[4] || 0) - (gp.b[5] || 0)) * 1.6 * dt);
+    }
+    padPrev = gp.b;
+  }
+  if (playing) {
+    const roll = (keys.KeyQ || keys.ArrowLeft || hold.rl ? 1 : 0) - (keys.KeyE || keys.ArrowRight || hold.rr ? 1 : 0);
+    const pk = (keys.ArrowUp ? 1 : 0) - (keys.ArrowDown ? 1 : 0);
+    if (roll || pk) turn(0, pk * 1.3 * dt, roll * 1.6 * dt);
+    lookDir(fwdV); right.set(1, 0, 0).applyQuaternion(camQ); upV.set(0, 1, 0).applyQuaternion(camQ);
+    if (COARSE && !roll && !(gp && (gp.b[4] > 0.5 || gp.b[5] > 0.5))) turn(0, 0, -right.y * Math.min(1, dt * 2.5));
+    acc.set(0, 0, 0);
+    if (keys.KeyW) acc.add(fwdV);
+    if (keys.KeyS) acc.sub(fwdV);
+    if (keys.KeyD) acc.add(right);
+    if (keys.KeyA) acc.sub(right);
+    if (Math.hypot(joy.x, joy.y) > 0.12) { acc.addScaledVector(fwdV, -joy.y); acc.addScaledVector(right, joy.x); }
+    if (gp) { acc.addScaledVector(fwdV, -gp.ly); acc.addScaledVector(right, gp.lx); acc.addScaledVector(upV, (gp.b[7] || 0) - (gp.b[6] || 0)); }
+    if (keys.Space || hold.u) acc.add(upV);
+    if (keys.KeyC || keys.KeyZ || hold.d) acc.sub(upV);
+    if (acc.lengthSq() > 1) acc.normalize();
+    acc.multiplyScalar(keys.ShiftLeft || keys.ShiftRight || (gp && (gp.b[10] > 0.5 || gp.b[1] > 0.5)) ? 70 : 24);
+    vel.addScaledVector(acc, dt); vel.multiplyScalar(Math.exp(-2.6 * dt)); pos.addScaledVector(vel, dt);
+    recentre();
+    // signals
+    if (!finished) {
+      const dist = pos.distanceTo(beacon);
+      $('dist').textContent = `Next signal · ${Math.round(dist * 2.5)} m`;
+      if (dist < 1.3) {
+        found++; renderCount(); addRipple(beacon.clone()); chime();
+        if (found >= GOAL) { finished = true; uniforms.uBeaconOn.value = 0; foldT = time; $('dist').textContent = 'Every signal found'; setTimeout(showEnd, 3200); }
+        else { toast(`Signal ${found} of ${GOAL}`); spawnBeacon(); }
+      }
+      if (humGain) {
+        humGain.gain.setTargetAtTime(clamp(0.11 / (1 + dist * 0.08), 0.004, 0.09), actx.currentTime, 0.2);
+        if (humPan) { tmp.copy(beacon).sub(pos).normalize(); humPan.pan.setTargetAtTime(clamp(tmp.dot(right), -1, 1) * 0.8, actx.currentTime, 0.1); }
+      }
+    } else if (humGain) humGain.gain.setTargetAtTime(0, actx.currentTime, 0.4);
+  } else if (!started) { camQ.premultiply(qTmp.setFromAxisAngle(AX_Y, dt * 0.03)); }
+
+  if (time - lastSnd > 0.5) { lastSnd = time; renderSound(); }
+  if (foldT >= 0) uniforms.uFold.value = clamp((time - foldT) / 6, 0, 1);
+
+  view.position.copy(pos);
+  view.quaternion.copy(camQ);
+  view.updateMatrixWorld();
+  uniforms.uRot.value.setFromMatrix4(view.matrixWorld);
+  uniforms.uCam.value.copy(view.position);
+  uniforms.uTime.value = time;
+  if (filmPass) filmPass.uniforms.time.value = time;
+
+  // marker toward the next signal
+  const mk = $('marker');
+  if (playing && !finished) {
+    tmp.copy(beacon).project(view);
+    const behind = tmp.z > 1;
+    let sx = tmp.x, sy = tmp.y;
+    if (behind) { sx = -sx; sy = -sy; }
+    const onScreen = !behind && Math.abs(sx) < 0.95 && Math.abs(sy) < 0.92;
+    if (!onScreen) { const m = Math.max(Math.abs(sx) / 0.92, Math.abs(sy) / 0.86, 1e-3); sx /= m; sy /= m; }
+    mk.style.left = ((sx + 1) / 2 * innerWidth) + 'px'; mk.style.top = ((1 - sy) / 2 * innerHeight) + 'px';
+    mk.classList.toggle('off', !onScreen); mk.hidden = false;
+  } else mk.hidden = true;
+
+  if (composer) composer.render(); else renderer.render(scene, quadCam);
+}
+
+// ================= boot =================
+setHud(false);
+const hot = window.claude && window.claude.hot;
+if (hot && hot.data && typeof hot.data.found === 'number') { found = Math.min(GOAL - 1, hot.data.found | 0); }
+if (hot && hot.snapshot) hot.snapshot(() => ({ found }));
+renderCount();
+renderSound();
+$('snd').addEventListener('click', () => { audioInit(); if (muted) toggleMute(); else startSong(); });
+spawnBeacon();
+showTitle();
+requestAnimationFrame(frame);
+})();
+</script>
+
+<script>if ('serviceWorker' in navigator && location.protocol === 'https:') addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => { }));</script>
